@@ -37,7 +37,7 @@ class JitsiConfrenceCallView: UIView {
     
     
     class func loadView(with frame: CGRect)-> JitsiConfrenceCallView? {
-        if let view = Bundle.init(identifier: "org.cocoapods.HippoCallClient")?.loadNibNamed("JitsiConfrenceCallView", owner: nil, options: nil)?.first as? JitsiConfrenceCallView {
+        if let view = HippoCallClientBundle.loadNib("JitsiConfrenceCallView", as: JitsiConfrenceCallView.self) {
             view.frame = frame
             view.clipsToBounds = true
             NotificationCenter.default.addObserver(view,selector: #selector(handleURL),name: NSNotification.Name(rawValue: "SEND_URL_JITSI"), object: nil)

@@ -214,7 +214,9 @@ extension ChatViewController {
     func setupNavigationBar() {
         edgesForExtendedLayout = []
         self.navigationItem.title = topic
-        self.setNavigationBarAppearance(self.navigationController!.navigationBar)
+        if let navigationBar = navigationController?.navigationBar {
+            setNavigationBarAppearance(navigationBar)
+        }
     }
     
     func configureMessageCollectionView() {

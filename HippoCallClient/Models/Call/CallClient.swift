@@ -612,7 +612,8 @@ class CallClient{
             return
         }
         
-        let json = self.credentials.toJson()
+        guard let credentials = self.credentials else { return }
+        let json = credentials.toJson()
         self.sendSignalWith(json: json, signalType: .startCall, call: call)
         HippoDelay(2) {
             self.startSendingStartCallUntilItExpires(signal: signal, call: call)
@@ -620,7 +621,8 @@ class CallClient{
     }
     
     func sendStartCallSignal(call: Call) {
-        let json = self.credentials.toJson()
+        guard let credentials = self.credentials else { return }
+        let json = credentials.toJson()
         self.sendSignalWith(json: json, signalType: .startCall, call: call)
     }
     
@@ -702,7 +704,7 @@ class CallClient{
             return
         }
         
-        if call.status == .idle {
+        if call.status == .idle, let credentials = credentials {
             let json = credentials.toJson()
             sendSignalWith(json: json, signalType: .readyToConnect, call: call)
         }
@@ -773,11 +775,11 @@ class CallClient{
         if activeCall?.rtcClient == nil {
             let request = PresentCallRequest(peer: activeCall!.peer, callType: activeCall!.type, callUUID: activeCall!.uID)
             callPresenter?.reportIncomingCallWith(request: request) { [weak self] (success) in
-                guard success, let weakSelf = self else {
+                guard success, let weakSelf = self, let currentCall = weakSelf.activeCall, let credentials = weakSelf.credentials else {
                     return
                 }
                 
-                weakSelf.activeCall?.rtcClient = WebRTCClient(delegate: weakSelf, credentials: weakSelf.credentials, isVoiceOnlyCall: weakSelf.activeCall!.type == .audio)
+                currentCall.rtcClient = WebRTCClient(delegate: weakSelf, credentials: credentials, isVoiceOnlyCall: currentCall.type == .audio)
                 weakSelf.activeCall?.status = .incomingCall
                 weakSelf.activeCall?.rtcClient?.sdpReceivedFromSignalling(json: signal.rtcSignal)
             }
@@ -1062,15 +1064,18 @@ extension CallClient: WebRTCClientDelegate {
     
     func sendOfferViaSignalling(json: [String : Any]) {
         callPresenter?.sendingOffer()
-        sendSignalWith(json: json, signalType: .offer, call: activeCall!)
+        guard let call = activeCall else { return }
+        sendSignalWith(json: json, signalType: .offer, call: call)
     }
     
     func sendAnswerViaSignalling(json: [String : Any]) {
-        sendSignalWith(json: json, signalType: .answer, call: activeCall!)
+        guard let call = activeCall else { return }
+        sendSignalWith(json: json, signalType: .answer, call: call)
     }
     
     func sendCandidateViaSignalling(json: [String : Any]) {
-        sendSignalWith(json: json, signalType: .newIceCandidate, call: activeCall!)
+        guard let call = activeCall else { return }
+        sendSignalWith(json: json, signalType: .newIceCandidate, call: call)
     }
     
     func sendSignalWith(json: [String: Any], signalType: CallSignal.SignalType, call: Call, customData: CustomData? = nil) {

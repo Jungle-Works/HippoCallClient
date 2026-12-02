@@ -36,7 +36,7 @@ class RecievedGroupCallView: UIView {
     //MARK:- Load view
     class  func loadView()-> RecievedGroupCallView? {
         
-        let view = Bundle.init(identifier: "org.cocoapods.HippoCallClient")?.loadNibNamed("RecievedGroupCallView", owner: nil, options: nil)?.first as? RecievedGroupCallView
+        let view = HippoCallClientBundle.loadNib("RecievedGroupCallView", as: RecievedGroupCallView.self)
         let frame =  UIApplication.shared.windows.first?.frame
         UIApplication.shared.windows.first?.endEditing(true)
         view?.frame = frame ?? .zero

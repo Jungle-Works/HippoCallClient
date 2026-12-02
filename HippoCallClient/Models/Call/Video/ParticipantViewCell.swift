@@ -218,12 +218,12 @@ extension ParticipantViewCell {
     
     func setupButtons() {
         micButton.makeRounded()
-        micButton.setImage(UIImage(named: "mic_off", in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        micButton.setImage(HippoCallClientBundle.image(named: "mic_off"), for: .normal)
         micButton.backgroundColor = UIColor.systemRed
         micButton.isUserInteractionEnabled = false
         updateMicButton()
         
-        menuButton.setImage(UIImage(named: "more"), for: .normal)
+        menuButton.setImage(HippoCallClientBundle.image(named: "more"), for: .normal)
         menuButton.layer.cornerRadius = 5
         menuButton.backgroundColor = UIColor.black.withAlphaComponent(0.4)
         menuButton.isHidden = true

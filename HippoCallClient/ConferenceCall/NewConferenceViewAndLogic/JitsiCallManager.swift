@@ -424,10 +424,11 @@ extension JitsiCallManager {
         if let keyWindow = UIApplication.shared.windows.first{
             
             if CallStartAndReceivedView.shared == nil {
-                CallStartAndReceivedView.shared = CallStartAndReceivedView.loadView()
+                guard let loadedView = CallStartAndReceivedView.loadView() else { return }
+                CallStartAndReceivedView.shared = loadedView
                 //hide the view by default, so that i donot need to change the checks for user busy
-                CallStartAndReceivedView.shared.isHidden = true
-                guard  !keyWindow.subviews.contains(CallStartAndReceivedView.shared!) else {
+                loadedView.isHidden = true
+                guard  !keyWindow.subviews.contains(loadedView) else {
                     CallStartAndReceivedView.shared = nil
                     return
                 }
@@ -442,8 +443,7 @@ extension JitsiCallManager {
                 CallStartAndReceivedView.shared.delegate = self
 
 //                if CallStartAndReceivedView.shared != nil{
-                let subView = CallStartAndReceivedView.shared
-                    keyWindow.addSubview(subView!)
+                    keyWindow.addSubview(loadedView)
                     keyWindow.makeKeyAndVisible()
 //                }else{
 //                    CallStartAndReceivedView.loadView()?.remove()
@@ -455,11 +455,12 @@ extension JitsiCallManager {
     func showDailCallView(completion: VersionMismatchCallBack? = nil) {
         if let keyWindow = UIApplication.shared.windows.first {
             if CallStartAndReceivedView.shared == nil {
-                CallStartAndReceivedView.shared = CallStartAndReceivedView.loadView()
+                guard let loadedView = CallStartAndReceivedView.loadView() else { return }
+                CallStartAndReceivedView.shared = loadedView
                 CallStartAndReceivedView.shared.userInfo = userDataforDailCall()
                 CallStartAndReceivedView.shared.dailCallSetup()
                 CallStartAndReceivedView.shared.delegate = self
-                keyWindow.addSubview(CallStartAndReceivedView.shared!)
+                keyWindow.addSubview(loadedView)
                 keyWindow.makeKeyAndVisible()
                 CallStartAndReceivedView.shared.playDailCallSound()
                 startTimerForConference(createCall: true)

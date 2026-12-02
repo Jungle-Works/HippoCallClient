@@ -148,39 +148,39 @@ extension ButtonControlsView {
     func updateMicButton() {
         let imageName = micEnabled ? "mic_on" : "mic_off"
         let backgroundColor = micEnabled ? UIColor.systemGray : UIColor.systemRed
-        micButton.setImage(UIImage(named: imageName, in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        micButton.setImage(HippoCallClientBundle.image(named: imageName), for: .normal)
         micButton.backgroundColor = backgroundColor
     }
     
     func updateVideoButton() {
         let imageName = videoEnabled ? "camera_on" : "camera_off"
         let backgroundColor = videoEnabled ? UIColor.systemGray : UIColor.systemRed
-        videoButton.setImage(UIImage(named: imageName, in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        videoButton.setImage(HippoCallClientBundle.image(named: imageName), for: .normal)
         videoButton.backgroundColor = backgroundColor
     }
     
     func updateLeaveMeetingButton() {
-        leaveMeetingButton.setImage(UIImage(named: "call_end", in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        leaveMeetingButton.setImage(HippoCallClientBundle.image(named: "call_end"), for: .normal)
         leaveMeetingButton.backgroundColor = UIColor.systemRed
     }
     
     func updateMenuButton() {
         let imageName = "more"
         let backgroundColor = !menuButtonEnabled ? UIColor.systemGray : UIColor.systemRed
-        menuButton.setImage(UIImage(named: imageName, in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        menuButton.setImage(HippoCallClientBundle.image(named: imageName), for: .normal)
         menuButton.backgroundColor = backgroundColor
     }
     
     func updateCameraButton() {
         let imageName = "change_camera"
         let backgroundColor = UIColor.systemGray
-        cameraButton.setImage(UIImage(named: imageName, in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        cameraButton.setImage(HippoCallClientBundle.image(named: imageName), for: .normal)
         cameraButton.backgroundColor = backgroundColor
     }
     
     func updateChatButton() {
         let imageName = "chat"
-        chatButton.setImage(UIImage(named: imageName, in: Bundle.init(identifier: "org.cocoapods.HippoCallClient"), compatibleWith: nil), for: .normal)
+        chatButton.setImage(HippoCallClientBundle.image(named: imageName), for: .normal)
         chatButton.backgroundColor = UIColor.systemGray
         
         setDotViewOnMessageButton()

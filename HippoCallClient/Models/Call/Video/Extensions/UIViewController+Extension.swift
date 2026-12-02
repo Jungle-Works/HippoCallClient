@@ -19,7 +19,7 @@ extension UIViewController {
         
         options.forEach {
             let action = UIAlertAction(title: $0.rawValue, style: $0.style) { action in
-                let option = MenuOption(rawValue: action.title!)!
+                guard let title = action.title, let option = MenuOption(rawValue: title) else { return }
                 completion(option)
             }
             alertController.addAction(action)

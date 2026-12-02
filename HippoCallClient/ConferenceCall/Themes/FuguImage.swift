@@ -10,25 +10,16 @@ import UIKit
 
 class FuguImage {
     
-    fileprivate class var bundle: Bundle? {
-        
-        let podBundle = Bundle(for: FuguImage.self)
-        guard let bundleURL = podBundle.url(forResource: "HippoCallClient", withExtension: "bundle"), let fetchBundle = Bundle(url: bundleURL) else {
-            return nil
-        }
-        return fetchBundle
-    }
-    
     class var userImagePlaceholder:UIImage? {
-        UIImage(named: "user_image_placeholder", in: self.bundle, compatibleWith: nil)
+        HippoCallClientBundle.image(named: "user_image_placeholder")
     }
     
     class var callAccept :UIImage? {
-        UIImage(named: "connectCall", in: self.bundle, compatibleWith: nil)
+        HippoCallClientBundle.image(named: "connectCall")
     }
     
     class var callReject :UIImage? {
-        UIImage(named: "disconnectCall", in: self.bundle, compatibleWith: nil)
+        HippoCallClientBundle.image(named: "disconnectCall")
     }
 
 }

@@ -50,7 +50,7 @@ class CallStartAndReceivedView: UIView {
 
     class  func loadView()-> CallStartAndReceivedView? {
         
-        let view = Bundle.init(identifier: "org.cocoapods.HippoCallClient")?.loadNibNamed("CallStartAndReceivedView", owner: nil, options: nil)?.first as? CallStartAndReceivedView
+        let view = HippoCallClientBundle.loadNib("CallStartAndReceivedView", as: CallStartAndReceivedView.self)
         let frame =  UIApplication.shared.windows.first?.frame
         UIApplication.shared.windows.first?.endEditing(true)
         view?.frame = frame ?? .zero
@@ -64,14 +64,14 @@ class CallStartAndReceivedView: UIView {
         callStateMessageLabel.textColor = UIColor.iLightBlack
         ansButton.layer.cornerRadius = ansButton.frame.height / 2
         ansButton.layer.masksToBounds = true
-        ansButton.setImage(UIImage(named: "connectCall", in: self.bundle, compatibleWith: nil), for: .normal)
+        ansButton.setImage(HippoCallClientBundle.image(named: "connectCall"), for: .normal)
         cancelButton.layer.cornerRadius = cancelButton.frame.height / 2
         cancelButton.layer.masksToBounds = true
-        cancelButton.setImage(UIImage(named: "disconnectCall", in: self.bundle, compatibleWith: nil), for: .normal)
+        cancelButton.setImage(HippoCallClientBundle.image(named: "disconnectCall"), for: .normal)
         userImageView.layer.cornerRadius = userImageView.frame.height / 2
         dailCallCancelButton.layer.cornerRadius = dailCallCancelButton.frame.height / 2
         dailCallCancelButton.layer.masksToBounds = true
-        dailCallCancelButton.setImage(UIImage(named: "disconnectCall", in: self.bundle, compatibleWith: nil), for: .normal)
+        dailCallCancelButton.setImage(HippoCallClientBundle.image(named: "disconnectCall"), for: .normal)
         userImageView.layer.borderWidth = 0.5
         userImageView.layer.borderColor = UIColor.lightGray.cgColor
         nameLabel.text = userInfo["label"] as? String
@@ -84,14 +84,6 @@ class CallStartAndReceivedView: UIView {
         
     }
     
-    fileprivate var bundle: Bundle? {
-
-          let podBundle = Bundle(for: FuguImage.self)
-          guard let bundleURL = podBundle.url(forResource: "HippoCallClient", withExtension: "bundle"), let fetchBundle = Bundle(url: bundleURL) else {
-              return nil
-          }
-          return fetchBundle
-      }
 
 
 
@@ -118,9 +110,11 @@ class CallStartAndReceivedView: UIView {
 extension CallStartAndReceivedView {
     func remove() {
         stopPlayingSound()
-        CallStartAndReceivedView.shared.delegate = nil
+        self.delegate = nil
         self.removeFromSuperview()
-        CallStartAndReceivedView.shared = nil
+        if CallStartAndReceivedView.shared === self {
+            CallStartAndReceivedView.shared = nil
+        }
     }
     
     func showUserBusy(With message: String , completion: @escaping(Bool)-> Void) {

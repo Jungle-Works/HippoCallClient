@@ -56,7 +56,7 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
 
     /// View for handling meeting controls consists of Mic, Video, and End buttons
     lazy var buttonControlsView: ButtonControlsView! = { [weak self] in
-        Bundle.init(identifier: "org.cocoapods.HippoCallClient")?.loadNibNamed("ButtonControlsView", owner: self, options: nil)?[0] as! ButtonControlsView
+        HippoCallClientBundle.loadNib("ButtonControlsView", owner: self as Any, as: ButtonControlsView.self)
     }()
 
 
