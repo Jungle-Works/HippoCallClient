@@ -307,7 +307,6 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
         )
 
         print("Meeting id ---->>>>>>", meetingData.meetingId, "\n token ------->>>>>>>", meetingData.token)
-        NSLog("[HippoCall][DBG] initMeeting roomId=%@ name=%@ mic=%@ cam=%@", meetingData.meetingId, meetingData.name, "\(meetingData.micEnabled)", "\(meetingData.cameraEnabled)")
 
         // listener
         meeting?.addEventListener(self)
@@ -357,7 +356,6 @@ extension MeetingViewController: MeetingEventListener {
 
     /// Meeting started
     func onMeetingJoined() {
-        NSLog("[HippoCall][DBG] onMeetingJoined roomId=%@ localId=%@ knownParticipants=%@", meetingData?.meetingId ?? "-", meeting?.localParticipant.id ?? "-", participants.map { "\($0.displayName)[\($0.id)]" }.joined(separator: ", "))
 
         hasJoinedMeeting = true
         if shouldUnmuteAfterJoin {
@@ -391,7 +389,6 @@ extension MeetingViewController: MeetingEventListener {
 
     /// Meeting ended
     func onMeetingLeft() {
-        NSLog("[HippoCall][DBG] onMeetingLeft roomId=%@", meetingData?.meetingId ?? "-")
 
         // remove listeners
         meeting?.localParticipant.removeEventListener(self)
@@ -405,7 +402,6 @@ extension MeetingViewController: MeetingEventListener {
 
     /// A new participant joined
     func onParticipantJoined(_ participant: Participant) {
-        NSLog("[HippoCall][DBG] onParticipantJoined %@[%@] isLocal=%@ roomId=%@", participant.displayName, participant.id, "\(participant.isLocal)", meetingData?.meetingId ?? "-")
         guard !participants.contains(where: { $0.id == participant.id }) else { return }
 
         // add new participant to list
@@ -422,7 +418,6 @@ extension MeetingViewController: MeetingEventListener {
     /// A participant left from the meeting
     /// - Parameter participant: participant object
     func onParticipantLeft(_ participant: Participant) {
-        NSLog("[HippoCall][DBG] onParticipantLeft %@[%@] remainingBefore=%d", participant.displayName, participant.id, participants.count)
         
         // remove listener
         participant.removeEventListener(self)
@@ -544,7 +539,6 @@ extension MeetingViewController: ParticipantEventListener {
     ///   - stream: enabled stream object
     ///   - participant: participant object
     func onStreamEnabled(_ stream: MediaStream, forParticipant participant: Participant) {
-        NSLog("[HippoCall][DBG] onStreamEnabled kind=%@ from %@[%@]", "\(stream.kind)", participant.displayName, participant.id)
 
         if stream.kind == .share {
             // show screen share
@@ -690,8 +684,7 @@ private extension MeetingViewController {
                     self?.stopRecording()
 
                 case .startLivestream:
-                    let bundle = Bundle(identifier: "org.cocoapods.HippoCallClient")
-                    guard let vVc = UIStoryboard(name: "VideoSdk", bundle: bundle).instantiateViewController(withIdentifier: "AddStreamOutputiewController") as? AddStreamOutputiewController else { return }
+                    guard let vVc = VideoSdkStoryboard.instantiate("AddStreamOutputiewController", as: AddStreamOutputiewController.self) else { return }
                     self?.present(vVc, animated: true, completion: nil)
 
                 case .stopLivestream:

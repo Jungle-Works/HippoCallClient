@@ -129,7 +129,6 @@ public class HippoCallClient {
     }
     
     public func startCall(call: Call, isInviteEnabled: Bool, completion: @escaping (Bool, NSError?) -> Void) {
-        NSLog("[HippoCall][DBG] OUTGOING startCall muid=%@ type=%@ transactionId=%@\nCALLED FROM:\n%@", call.uID, "\(call.type)", call.transactionId ?? "-", Thread.callStackSymbols.prefix(12).joined(separator: "\n"))
         
 //        HippoCallClientUrl.shared.id = Int(call.currentUser.peerId)
 //        HippoCallClientUrl.shared.enUserId = call.currentUser.enUserId

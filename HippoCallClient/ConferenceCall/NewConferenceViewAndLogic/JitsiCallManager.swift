@@ -85,7 +85,6 @@ class JitsiCallManager : NSObject{
         }
         
         JitsiCallManager.shared.jitsiUrl = finalMeetId
-        NSLog("[HippoCall][DBG] JitsiCallManager.startCall muid=%@ jitsiUrl(callId)=%@ nativeMeetID(roomId)=%@", call.uID, finalMeetId, nativeMeetID)
         
         if isCallJoinedFromLink {
             return
@@ -561,7 +560,6 @@ extension JitsiCallManager {
                     return
                 }
                 
-                NSLog("[HippoCall][DBG] RECV %@ muid=%@ jitsi_url=%@ from user_id=%@ device_id=%@ | activeMuid=%@ myJitsiUrl=%@", signalTypeRaw, jsonDict["muid"] as? String ?? "-", jsonDict["jitsi_url"] as? String ?? "-", "\(jsonDict["user_id"] ?? "-")", "\(jsonDict["device_id"] ?? "-")", self?.activeCall?.uID ?? "-", self?.jitsiUrl ?? "-")
                 let signal = JitsiCallSignal.getFrom(json: jsonDict)
                 var  userId = jsonDict["user_id"] as? Int
                 if userId == nil {
@@ -610,6 +608,12 @@ extension JitsiCallManager {
                     self?.sendOffer()
                 case .ANSWER_CONFERENCE:
                     guard signal?.sender.peerId != self?.activeCall?.currentUser.peerId  else {
+                        // Our own ANSWER_CONFERENCE echoed back to this device: the call is
+                        // running here, so tearing it down would kill audio and video.
+                        let senderDevice = signal?.senderDeviceID ?? ""
+                        guard !senderDevice.isEmpty, senderDevice != CallClient.shared.currentDeviceID else {
+                            return
+                        }
                         ///if answer_conference recieved from same user (peerid) from another device
                         // End the CallKit ringing too; the in-app view alone is not what rings
                         // in background/locked state. Must run before resetAllResourceForNewCall clears activeCall.
@@ -790,7 +794,6 @@ extension JitsiCallManager {
         }
         let finishDelivery = beginSignalDelivery()
         NSLog("[HippoCall] waiting for socket before %@", signalName)
-        NSLog("[HippoCall][DBG] SEND %@ muid=%@ jitsi_url=%@ silent=%@", signalName, dict["muid"] as? String ?? "-", dict["jitsi_url"] as? String ?? "-", "\(dict["is_silent"] ?? "-")")
         signalingClient.connectClient(completion: { (success) in
             NSLog("[HippoCall] socket step finished for %@ (success=%@)", signalName, "\(success)")
             signalingClient.sendJitsiObject(json: dict) { [weak self] (mark, error) in

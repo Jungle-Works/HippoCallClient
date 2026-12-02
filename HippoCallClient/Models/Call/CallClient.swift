@@ -220,8 +220,7 @@ class CallClient{
     }
 
     private func presentVideoSdkMeeting(micEnabled: Bool, cameraEnabled: Bool) {
-        let bundle = Bundle(identifier: "org.cocoapods.HippoCallClient")
-        guard let vVc = UIStoryboard(name: "VideoSdk", bundle: bundle).instantiateViewController(withIdentifier: "MeetingViewController") as? MeetingViewController else { return }
+        guard let vVc = VideoSdkStoryboard.instantiate("MeetingViewController", as: MeetingViewController.self) else { return }
         vVc.meetingData = MeetingData(token: videoSdkToken, name: HippoCallClientUrl.shared.userName, meetingId: JitsiCallManager.shared.nativeMeetID, micEnabled: micEnabled, cameraEnabled: cameraEnabled, isAudioCall: JitsiCallManager.shared.callTypeForIncomingCall == .audio)
         vVc.delegate = JitsiCallManager.shared
         JitsiCallManager.shared.videoSdkView = vVc
@@ -233,10 +232,7 @@ class CallClient{
     func joinVideoSdkCallByMeetingID(serverToken: String, meetingID: String, name: String? = nil, startTime: String? = nil, endTime: String? = nil, transactionId: String? = nil) {
         withAVPermissions { [weak self] granted in
             guard granted, let self = self else { return }
-            let bundle = Bundle(identifier: "org.cocoapods.HippoCallClient")
-            guard let vVc = UIStoryboard(name: "VideoSdk", bundle: bundle)
-                .instantiateViewController(withIdentifier: "StartMeetingViewController")
-                as? StartMeetingViewController else { return }
+            guard let vVc = VideoSdkStoryboard.instantiate("StartMeetingViewController", as: StartMeetingViewController.self) else { return }
             vVc.serverToken = serverToken
             vVc.meetingID = meetingID
             vVc.presetName = name
@@ -253,8 +249,7 @@ class CallClient{
         CallKitAudioBridge.shared.reset()
         withCameraPermission(cameraRequested: cameraEnabled) { [weak self] cameraGranted in
             guard let self = self else { return }
-            let bundle = Bundle(identifier: "org.cocoapods.HippoCallClient")
-            guard let vVc = UIStoryboard(name: "VideoSdk", bundle: bundle).instantiateViewController(withIdentifier: "MeetingViewController") as? MeetingViewController else { return }
+            guard let vVc = VideoSdkStoryboard.instantiate("MeetingViewController", as: MeetingViewController.self) else { return }
             vVc.meetingDuration = meetingDuration
             vVc.meetingData = MeetingData(token: serverToken, name: name, meetingId: meetingID, micEnabled: micEnabled, cameraEnabled: cameraGranted)
             vVc.delegate = JitsiCallManager.shared
@@ -446,7 +441,6 @@ class CallClient{
                     return
                 }
                 let meetingID = results["meeting_id"] as? String ?? ""
-                NSLog("[HippoCall][DBG] videoSdkToken mode=%@ sent transaction_id=%@ -> meeting_id(roomId)=%@", comingFrom == "deeplink" ? "request_token" : "create_meet", params["transaction_id"] as? String ?? "-", meetingID)
                 DispatchQueue.main.async {
                     self?.videoSdkToken = token
                     JitsiCallManager.shared.nativeMeetID = meetingID

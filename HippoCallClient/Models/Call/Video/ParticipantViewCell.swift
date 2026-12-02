@@ -71,6 +71,13 @@ class ParticipantViewCell: UICollectionViewCell {
         // back camera must clear this via setLocalVideoFlipped(false).
         setLocalVideoFlipped(participant.isLocal)
 
+        // onStreamEnabled may have fired before this cell existed (or the cell was
+        // reused), so attach the participant's live streams now, otherwise the
+        // tile stays black and the mic icon is wrong.
+        for stream in participant.streams.values where stream.kind != .share {
+            updateView(forStream: stream, enabled: true)
+        }
+
         let nameComponents = participant.displayName.components(separatedBy: " ")
         nameLabel.text = nameComponents.first
         
