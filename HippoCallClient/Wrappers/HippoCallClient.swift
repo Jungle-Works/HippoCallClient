@@ -123,6 +123,16 @@ public class HippoCallClient {
         JitsiCallManager.shared.joinCallLink(customerName: customerName, customerImage: customerImage, url: url, isInviteEnabled: isInviteEnabled, callType: callType)
     }
     
+    /// True when this one-to-one call already ended on this device, so a late push for it must not ring.
+    public func isCallAlreadyFinished(callUID: String) -> Bool {
+        return JitsiCallManager.shared.isOne2oneCallFinished(callUID)
+    }
+
+    /// Stops an incoming call that has rung too long without being answered.
+    public func endUnansweredIncomingCall(callUID: String) {
+        JitsiCallManager.shared.endUnansweredIncomingCall(callID: callUID)
+    }
+
     public func checkIfUserIsBusy(newCallUID: String) -> Bool {
         return JitsiCallManager.shared.checkIfUserIsBusy(newCallUID: newCallUID)
 //        return false

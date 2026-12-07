@@ -51,6 +51,7 @@ extension JitsiCallManager {
 
     //end call from callkit
     func reportEndCallToCallKit(_ uid : String, _ reason : CXCallEndedReason){
+        NSLog("[CallKitDiag] reportEnd uid=%@ reason=%ld providerSet=%@ from=%@", uid, reason.rawValue, "\(provider != nil)", Thread.callStackSymbols.dropFirst().first ?? "")
         guard let uuid = UUID(uuidString: uid) else {
             return
         }

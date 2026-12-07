@@ -36,6 +36,10 @@ class JitsiCallManager : NSObject{
     var repeatGroupCallTimer : Timer?
     var repeatShowingPopupTimer : Timer?
     var timeSinceStartCon = 0
+    /// Seconds an unanswered call may ring (caller dialing / receiver connecting) before it is ended.
+    static let unansweredCallTimeout = 30
+    /// Whether the running startConTimer belongs to the caller (true) or the receiver (false).
+    private var startConTimerIsCaller = false
     var maxRepeatTime: Int = 60
     var timeElapsedSinceCallStart: Int = 0
     var timeElapsedSinceCallStartiOS: Int = 0
@@ -44,7 +48,9 @@ class JitsiCallManager : NSObject{
     var receivedCallData: [String : Any]?
     var isCallJoined: Bool = false
     var muidDic : [String : Bool]?
-    var muidOne2oneDic : [String : Bool]?
+    /// One-to-one calls that already ended here (answered, declined, hung up or timed out).
+    /// Late pushes or signals for these must not ring again. Newest last, capped.
+    private(set) var finishedOne2oneCallIDs: [String] = []
     var transactionID : String?
     var jitsiUrl : String?
     var userBusy_Muid : String?
@@ -134,7 +140,7 @@ class JitsiCallManager : NSObject{
     
     
     func startReceivedCall(newCall: Call, signal: JitsiCallSignal, isInviteEnabled: Bool) {
-        if muidOne2oneDic?.keys.first == newCall.uID, muidOne2oneDic?[newCall.uID] == true{
+        if isOne2oneCallFinished(newCall.uID) {
             NSLog("[HippoCall] STOP: call was already handled")
             return
         }
@@ -595,7 +601,7 @@ extension JitsiCallManager {
                     if CallStartAndReceivedView.shared == nil || JitsiConfrenceCallView.shared != nil{
                         return
                     }
-                    if self?.activeCall.currentUser.peerId == signal?.sender.peerId{
+                    if self?.activeCall?.currentUser.peerId == signal?.sender.peerId{
                         return
                     }
                     
@@ -625,9 +631,7 @@ extension JitsiCallManager {
                         self?.endRepeatStartCall()
                         self?.removeDialAndReceivedView()
                         self?.resetAllResourceForNewCall()
-                        self?.muidOne2oneDic = [String : Bool]()
-                        self?.muidOne2oneDic?[signal?.callUID ?? ""] = true
-                       // JMCallKitProxy.muidOne2oneDic = self?.muidOne2oneDic ?? [String : Bool]()
+                        self?.markOne2oneCallFinished(signal?.callUID ?? "")
                         return
                     }
                     
@@ -635,7 +639,7 @@ extension JitsiCallManager {
                         self?.endRepeatStartCalliOS()
                         self?.endRepeatStartCall()
                         self?.jitsiUrl = signal?.jitsiUrl
-                        if self!.callingType != 3{
+                        if self?.callingType != 3{
                             self?.receivedAnswerFromOtherUser()
                         } else {
                             CallClient.shared.joinVideoSdkCall()
@@ -667,14 +671,10 @@ extension JitsiCallManager {
                     
                 case .REJECT_CONFERENCE:
                     self?.reportEndCallToCallKit(self?.activeCall?.uID ?? "", .declinedElsewhere)
-                    self?.muidOne2oneDic = [String : Bool]()
-                    self?.muidOne2oneDic?[signal?.callUID ?? ""] = true
-                    //JMCallKitProxy.muidOne2oneDic = self?.muidOne2oneDic ?? [String : Bool]()
+                    self?.markOne2oneCallFinished(signal?.callUID ?? "")
                     self?.receivedRejectCallFromOtherUser()
                 case .HUNGUP_CONFERENCE:
-                    self?.muidOne2oneDic = [String : Bool]()
-                    self?.muidOne2oneDic?[signal?.callUID ?? ""] = true
-                    //JMCallKitProxy.muidOne2oneDic = self?.muidOne2oneDic ?? [String : Bool]()
+                    self?.markOne2oneCallFinished(signal?.callUID ?? "")
                     self?.reportEndCallToCallKit(signal?.callUID ?? "", .answeredElsewhere)
                     if self?.activeCall?.uID == signal?.callUID{
                         self?.otherUserCallHungup()
@@ -687,7 +687,7 @@ extension JitsiCallManager {
                     if CallStartAndReceivedView.shared == nil || JitsiConfrenceCallView.shared != nil{
                         return
                     }
-                    if self?.activeCall.currentUser.peerId == signal?.sender.peerId{
+                    if self?.activeCall?.currentUser.peerId == signal?.sender.peerId{
                         return
                     }
                     
@@ -750,6 +750,7 @@ extension JitsiCallManager {
     func startTimerForConference(createCall: Bool){
         if (activeCall != nil){
             if startConTimer == nil {
+                startConTimerIsCaller = createCall
                 let timer = Timer(timeInterval: 2.0,
                                   target: self,
                                   selector: #selector(updateStartConTimer),
@@ -764,10 +765,12 @@ extension JitsiCallManager {
         }
     }
     
-    @objc func updateStartConTimer(_ createCall: Bool){
-        timeSinceStartCon += 1
-        if timeSinceStartCon == 60 {
-            removeStartConTimer(for: false, createCall: createCall)
+    // The timer passes itself as the argument, so the caller/receiver flag is kept in a property.
+    @objc func updateStartConTimer(_ timer: Timer){
+        timeSinceStartCon += Int(timer.timeInterval)
+        if timeSinceStartCon >= JitsiCallManager.unansweredCallTimeout {
+            NSLog("[HippoCall] call not connected after %lds -> end (caller=%@)", timeSinceStartCon, "\(startConTimerIsCaller)")
+            removeStartConTimer(for: false, createCall: startConTimerIsCaller)
         }
     }
     
@@ -939,9 +942,7 @@ extension JitsiCallManager {
         let signal = JitsiCallSignal(signalType: .ANSWER_CONFERENCE, callUID: activeCall!.uID, sender: activeCall!.currentUser, senderDeviceID: activeCall?.uID ?? "", callType: activeCall!.type , link: callingType == 3 ? jitsiUrl ?? "" : link, isFSilent: true, jitsiUrl: jitsiUrl ?? "")
         let dict = signal.getJsonToSendToFaye()
         sendData(dict: dict)
-        self.muidOne2oneDic = [String : Bool]()
-        self.muidOne2oneDic?[signal.callUID] = true
-        //JMCallKitProxy.muidOne2oneDic = self.muidOne2oneDic ?? [String : Bool]()
+        self.markOne2oneCallFinished(signal.callUID)
         self.removeStartConTimer(for: true, createCall: false)
     }
     
@@ -954,10 +955,9 @@ extension JitsiCallManager {
         
         let signal = JitsiCallSignal(signalType: .REJECT_CONFERENCE, callUID: activeCall!.uID, sender: activeCall!.currentUser, senderDeviceID: activeCall?.uID ?? "", callType: activeCall!.type , link: callingType == 3 ? jitsiUrl ?? "" : link, isFSilent: true, jitsiUrl: jitsiUrl ?? "")
         let dict = signal.getJsonToSendToFaye()
+        let declinedCallID = signal.callUID
         sendData(dict: dict){(mark) in
-            self.muidOne2oneDic = [String : Bool]()
-            self.muidOne2oneDic?[self.activeCall?.uID ?? ""] = true
-            //JMCallKitProxy.muidOne2oneDic = self.muidOne2oneDic ?? [String : Bool]()
+            self.markOne2oneCallFinished(declinedCallID)
             self.callRejectByCurrentUser()
         }
         
@@ -1177,6 +1177,12 @@ extension JitsiCallManager {
     }
     
     func resetAllResourceForNewCall() {
+        // Every way a call ends comes through here. With no meeting screen open, nothing
+        // on screen stands for this call any more, so CallKit must end it too; otherwise
+        // iOS keeps a ringing or connected call (green status bar) with no UI behind it.
+        if let callID = activeCall?.uID, videoSdkView == nil {
+            reportEndCallToCallKit(callID, .remoteEnded)
+        }
         isCallJoinedFromLink = false
         isInviteEnabled = false
         activeCall = nil
@@ -1485,6 +1491,34 @@ extension JitsiCallManager {
         if activeCall?.isGroupCall != true {
             sendCallHungup()
         }
+        removeConnectingView()
+        removeDialAndReceivedView()
+        resetAllResourceForNewCall()
+    }
+
+    func isOne2oneCallFinished(_ callID: String) -> Bool {
+        return !callID.isEmpty && finishedOne2oneCallIDs.contains(callID)
+    }
+
+    func markOne2oneCallFinished(_ callID: String) {
+        guard !callID.isEmpty, !finishedOne2oneCallIDs.contains(callID) else { return }
+        finishedOne2oneCallIDs.append(callID)
+        if finishedOne2oneCallIDs.count > 50 {
+            finishedOne2oneCallIDs.removeFirst(finishedOne2oneCallIDs.count - 50)
+        }
+    }
+
+    /// An incoming call rang too long without being answered (its hang-up was lost or
+    /// arrived before the push). Stops the ringing and clears it, unless the call is live.
+    func endUnansweredIncomingCall(callID: String) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.endUnansweredIncomingCall(callID: callID) }
+            return
+        }
+        NSLog("[HippoCall] incoming call rang too long without answer -> end muid=%@", callID)
+        markOne2oneCallFinished(callID)
+        reportEndCallToCallKit(callID, .unanswered)
+        guard activeCall?.uID == callID, !isCallJoined, videoSdkView == nil else { return }
         removeConnectingView()
         removeDialAndReceivedView()
         resetAllResourceForNewCall()
