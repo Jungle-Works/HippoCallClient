@@ -220,6 +220,14 @@ class CallClient{
     }
 
     private func presentVideoSdkMeeting(micEnabled: Bool, cameraEnabled: Bool) {
+        // A second join (duplicate answer signal or tap) would put this user in the
+        // room twice and leave the first meeting running with no screen to end it.
+        guard JitsiCallManager.shared.videoSdkView == nil else {
+            NSLog("[HippoCall] STOP: meeting already open, second join ignored")
+            return
+        }
+        NSLog("[HippoCall] joining meeting muid=%@ meeting_id=%@",
+              JitsiCallManager.shared.activeCall?.uID ?? "", JitsiCallManager.shared.nativeMeetID)
         guard let vVc = VideoSdkStoryboard.instantiate("MeetingViewController", as: MeetingViewController.self) else { return }
         vVc.meetingData = MeetingData(token: videoSdkToken, name: HippoCallClientUrl.shared.userName, meetingId: JitsiCallManager.shared.nativeMeetID, micEnabled: micEnabled, cameraEnabled: cameraEnabled, isAudioCall: JitsiCallManager.shared.callTypeForIncomingCall == .audio)
         vVc.delegate = JitsiCallManager.shared
@@ -444,6 +452,8 @@ class CallClient{
                 DispatchQueue.main.async {
                     self?.videoSdkToken = token
                     JitsiCallManager.shared.nativeMeetID = meetingID
+                    NSLog("[HippoCall] meeting token received muid=%@ transaction_id=%@ meeting_id=%@",
+                          JitsiCallManager.shared.activeCall?.uID ?? "", params["transaction_id"] as? String ?? "", meetingID)
                     if comingFrom == "deeplink" {
                         if presentLobby {
                             self?.joinVideoSdkCallByMeetingID(serverToken: token, meetingID: meetingID, name: name, startTime: startTime, endTime: endTime, transactionId: transaction_id)

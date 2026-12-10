@@ -92,6 +92,13 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
     var meetingDuration: TimeInterval = 0 * 60 // 10 minutes, set your desired value here (in seconds)
     private var audioRouteObserver: NSObjectProtocol?
     private var hasJoinedMeeting = false
+    /// Set once the meeting is being left. A join that completes after this is left
+    /// again at once, so the camera cannot stay on with no screen to turn it off.
+    private var isLeaving = false
+    /// Meetings that were left but have not confirmed it yet. Holding them keeps their
+    /// listener alive after the screen is gone, so a late join is still left.
+    private static var meetingsBeingLeft: [MeetingViewController] = []
+    static let leaveConfirmTimeout: TimeInterval = 15
     private var shouldUnmuteAfterJoin = false
     private(set) var isMinimized = false
     private(set) var miniPlayer: MeetingMiniPlayer?
@@ -106,6 +113,16 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
     /// Chat messages received on CHAT_TOPIC (history + live). VideoSDKRTC 3.x
     /// removed `pubsub.getMessagesForTopic`, so the chat screen is seeded from here.
     private var chatMessages: [PubSubMessage] = []
+
+    /// How long a 1:1 call waits in the room for the other person before leaving.
+    static let noShowTimeout: TimeInterval = 30
+    private var noShowWorkItem: DispatchWorkItem?
+
+    /// A 1:1 call (not a group call, not a meeting opened from a link).
+    private var isOneToOneCall: Bool {
+        let manager = JitsiCallManager.shared
+        return manager.activeCall != nil && manager.activeCall?.isGroupCall != true && !manager.isCallJoinedFromLink
+    }
 
     // MARK: - Life Cycle
 
@@ -293,11 +310,27 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
     }
 
     private func closeMeeting() {
-        meeting?.localParticipant.removeEventListener(self)
-        meeting?.removeEventListener(self)
-        meeting?.leave()
+        cancelNoShowTimer()
+        leaveAndReleaseMedia()
         finishMeeting()
         dismiss(animated: true, completion: nil)
+    }
+
+    /// Turns the camera and mic off and leaves the room. The meeting listener is kept,
+    /// so a join that was still connecting is left as soon as it completes.
+    func leaveAndReleaseMedia() {
+        isLeaving = true
+        if !MeetingViewController.meetingsBeingLeft.contains(where: { $0 === self }) {
+            MeetingViewController.meetingsBeingLeft.append(self)
+            DispatchQueue.main.asyncAfter(deadline: .now() + MeetingViewController.leaveConfirmTimeout) { [weak self] in
+                self?.stopHoldingAfterLeave()
+            }
+        }
+        cancelNoShowTimer()
+        meeting?.localParticipant.removeEventListener(self)
+        meeting?.disableWebcam()
+        meeting?.muteMic()
+        meeting?.leave()
     }
 
     private func initializeMeeting() {
@@ -362,6 +395,12 @@ extension MeetingViewController: MeetingEventListener {
     func onMeetingJoined() {
 
         hasJoinedMeeting = true
+        if isLeaving {
+            NSLog("[HippoCall] meeting joined after it was closed -> leave again meeting=%@", meetingData.meetingId)
+            leaveAndReleaseMedia()
+            return
+        }
+        startNoShowTimer()
         if shouldUnmuteAfterJoin {
             shouldUnmuteAfterJoin = false
             meeting?.unmuteMic()
@@ -397,20 +436,31 @@ extension MeetingViewController: MeetingEventListener {
 
     /// Meeting ended
     func onMeetingLeft() {
+        cancelNoShowTimer()
+        isLeaving = true
+        stopHoldingAfterLeave()
 
         // remove listeners
         meeting?.localParticipant.removeEventListener(self)
         meeting?.removeEventListener(self)
 
-        print("meeting left called")
+        NSLog("[HippoCall] meeting left meeting=%@", meetingData.meetingId)
         finishMeeting()
         // dismiss controller
         dismiss(animated: true, completion: nil)
     }
 
+    func onMeetingStateChanged(meetingState: MeetingState) {
+        NSLog("[HippoCall] meeting state=%@ meeting=%@ leaving=%@",
+              meetingState.rawValue, meetingData.meetingId, "\(isLeaving)")
+    }
+
     /// A new participant joined
     func onParticipantJoined(_ participant: Participant) {
         guard !participants.contains(where: { $0.id == participant.id }) else { return }
+        if !participant.isLocal {
+            cancelNoShowTimer()
+        }
 
         // add new participant to list
         participants.append(participant)
@@ -444,12 +494,49 @@ extension MeetingViewController: MeetingEventListener {
         // hide from ui
         removeParticipantFromGridView(at: index)
         updateMiniPlayer()
-        if participants.count <= 1{
+        if MeetingViewController.shouldEndAfterParticipantLeft(isOneToOneCall: isOneToOneCall, remainingParticipants: participants.count) {
+            NSLog("[HippoCall] participant left (1:1=%@, remaining=%ld) -> end meeting", "\(isOneToOneCall)", participants.count)
             self.delegate?.userWillLeaveConference()
             closeMeeting()
-            print("meeting left called")
         }
 
+    }
+
+    /// A 1:1 call ends as soon as the other person leaves, even when a stale
+    /// participant from an earlier call is still counted in the same room.
+    /// Other meetings end once only this user is left.
+    static func shouldEndAfterParticipantLeft(isOneToOneCall: Bool, remainingParticipants: Int) -> Bool {
+        return isOneToOneCall || remainingParticipants <= 1
+    }
+
+    /// A 1:1 call where only this user is in the room (the other side cancelled, or
+    /// joined a different room) is left. Group meetings may wait for people.
+    static func shouldLeaveEmptyMeeting(isOneToOneCall: Bool, participantCount: Int) -> Bool {
+        return isOneToOneCall && participantCount <= 1
+    }
+
+    private func startNoShowTimer() {
+        guard isOneToOneCall, noShowWorkItem == nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.noShowWorkItem = nil
+            guard MeetingViewController.shouldLeaveEmptyMeeting(isOneToOneCall: self.isOneToOneCall,
+                                                                participantCount: self.participants.count) else { return }
+            NSLog("[HippoCall] nobody joined within %.0fs -> leave meeting muid=%@ meeting=%@",
+                  MeetingViewController.noShowTimeout, JitsiCallManager.shared.activeCall?.uID ?? "", self.meetingData.meetingId)
+            self.endMeeting()
+        }
+        noShowWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + MeetingViewController.noShowTimeout, execute: item)
+    }
+
+    private func stopHoldingAfterLeave() {
+        MeetingViewController.meetingsBeingLeft.removeAll { $0 === self }
+    }
+
+    private func cancelNoShowTimer() {
+        noShowWorkItem?.cancel()
+        noShowWorkItem = nil
     }
     
     /// Called after recording starts

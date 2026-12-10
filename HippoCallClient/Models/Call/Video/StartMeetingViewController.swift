@@ -81,6 +81,9 @@ class StartMeetingViewController: UIViewController {
     var captureDevice: AVCaptureDevice!
     var rootLayer: CALayer!
     let session = AVCaptureSession()
+    /// Start and stop run in order on this queue, so a stop right after a start
+    /// cannot be skipped and leave the camera running.
+    private let cameraSessionQueue = DispatchQueue(label: "StartMeetingCameraSession")
     // MARK: - UI Elements
     let flipCameraButton = UIButton(type: .system)
     let switchAudioButton = UIButton(type: .system)
@@ -154,6 +157,7 @@ class StartMeetingViewController: UIViewController {
     
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        releaseCamera()
         countdownTimer?.invalidate()
         countdownTimer = nil
         stopMicMonitoring()
@@ -571,6 +575,7 @@ class StartMeetingViewController: UIViewController {
     
     func startMeeting() {
         let effectiveDuration = remainingMeetingDuration()
+        releaseCamera()
         DispatchQueue.main.async {
             self.dismiss(animated: true) {
                 CallClient.shared.joinMeeting(serverToken: self.serverToken, meetingID: self.txtMeetingCodeField.text ?? "", name: self.txtEnterNameField.text ?? "Guest", micEnabled: self.micEnabled, cameraEnabled: self.webCamEnabled, meetingDuration: effectiveDuration)
@@ -659,8 +664,9 @@ extension StartMeetingViewController: AVCaptureVideoDataOutputSampleBufferDelega
     
     func startCamera() {
         // Start the camera session on a background thread
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.session.startRunning()
+        let session = self.session
+        cameraSessionQueue.async {
+            if !session.isRunning { session.startRunning() }
         }
             [viewVideoButton, viewAudioButton].forEach {
                        viewCameraViewContainer.bringSubviewToFront($0)
@@ -669,12 +675,25 @@ extension StartMeetingViewController: AVCaptureVideoDataOutputSampleBufferDelega
 
     // clean up AVCapture
     func stopCamera(){
-        if session.isRunning {
-               session.stopRunning()
+        let wasRunning = session.isRunning
+        // Synchronous, so updateVideoButton -> stopCamera sees it stopped and ends.
+        let session = self.session
+        cameraSessionQueue.sync {
+            if session.isRunning { session.stopRunning() }
+        }
+        if wasRunning {
             previewLayer?.isHidden = true
             updateVideoButton(status: false)
-                
-           }
+        }
+    }
+
+    /// Stops the preview camera without changing the camera button, for when the
+    /// lobby goes away (join or close). The meeting opens its own camera.
+    func releaseCamera() {
+        let session = self.session
+        cameraSessionQueue.async {
+            if session.isRunning { session.stopRunning() }
+        }
     }
     
     func requestNotificationAuthorization() {

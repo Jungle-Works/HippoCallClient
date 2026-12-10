@@ -68,9 +68,21 @@ public class HippoCallClient {
 //        JitsiCallManager.shared.keyWindowChanged()
     }
     
-    public func actionFromCallKit(isAnswered: Bool, completion: @escaping (Bool) -> Void){
-        NSLog("[HippoCall] CallKit action: %@", isAnswered ? "answer" : "end")
+    /// - Parameter callUUID: the CallKit call the action is for. When given, Accept joins
+    ///   only if it is still the current call and has not ended.
+    public func actionFromCallKit(isAnswered: Bool, callUUID: String? = nil, completion: @escaping (Bool) -> Void){
+        NSLog("[HippoCall] CallKit action: %@ uuid=%@", isAnswered ? "answer" : "end", callUUID ?? "")
         if isAnswered{
+            let manager = JitsiCallManager.shared
+            let currentID = manager.activeCall?.uID
+            guard JitsiCallManager.canAnswerIncomingCall(answeredCallID: callUUID,
+                                                         currentCallID: currentID,
+                                                         isGroupCall: manager.activeCall?.isGroupCall == true,
+                                                         isFinished: manager.isOne2oneCallFinished(currentID ?? "")) else {
+                manager.refuseStaleAnswer(callID: callUUID)
+                completion(false)
+                return
+            }
             JitsiCallManager.shared.checkIfOfferIsSent { (status) in
                 completion(status)
             }
@@ -138,8 +150,21 @@ public class HippoCallClient {
 //        return false
     }
     
+    /// False while a call is ringing, connecting or open, and for a few seconds after
+    /// one ends. Check it before starting a call so calls cannot overlap.
+    public func canStartNewCall() -> Bool {
+        return JitsiCallManager.shared.canStartOutgoingCall()
+    }
+
     public func startCall(call: Call, isInviteEnabled: Bool, completion: @escaping (Bool, NSError?) -> Void) {
-        
+        guard canStartNewCall() else {
+            NSLog("[HippoCall] STOP: new call refused, another call is in progress or just ended")
+            let info = [NSLocalizedDescriptionKey: "Another call is in progress. Try again in a moment."]
+            completion(false, NSError(domain: "error.hippo", code: 409, userInfo: info))
+            return
+        }
+        JitsiCallManager.shared.markOutgoingCallRequested()
+
 //        HippoCallClientUrl.shared.id = Int(call.currentUser.peerId)
 //        HippoCallClientUrl.shared.enUserId = call.currentUser.enUserId
         HippoCallClientUrl.shared.userName = call.peer.name

@@ -51,6 +51,15 @@ class JitsiCallManager : NSObject{
     /// One-to-one calls that already ended here (answered, declined, hung up or timed out).
     /// Late pushes or signals for these must not ring again. Newest last, capped.
     private(set) var finishedOne2oneCallIDs: [String] = []
+    /// How long after a call ends a new outgoing call is refused. Signals of the old
+    /// call can still arrive late and would otherwise mix with the new one.
+    static let newCallCooldown: TimeInterval = 3
+    /// The longest a requested outgoing call may wait for its meeting token.
+    static let pendingRequestTimeout: TimeInterval = 60
+    private(set) var lastCallEndedAt: Date?
+    /// Set when an outgoing call is requested. There is no activeCall until the
+    /// meeting token arrives, so this stops a second tap from starting another call.
+    private(set) var outgoingCallRequestedAt: Date?
     var transactionID : String?
     var jitsiUrl : String?
     var userBusy_Muid : String?
@@ -144,6 +153,8 @@ class JitsiCallManager : NSObject{
             NSLog("[HippoCall] STOP: call was already handled")
             return
         }
+
+        replaceUnansweredCallIfSameCaller(with: newCall)
 
         if checkIfUserIsBusy(newCallUID: newCall.uID) {
             NSLog("[HippoCall] STOP: user is busy on another call")
@@ -512,6 +523,13 @@ extension JitsiCallManager {
     
     
     func checkIfOfferIsSent(completion: @escaping (Bool) -> Void){
+        // The call ended (hang-up or decline arrived) while waiting: do not join.
+        guard activeCall != nil else {
+            NSLog("[HippoCall] STOP: call ended while waiting to join")
+            removeConnectingView()
+            completion(false)
+            return
+        }
         if self.isOfferRecieved == true{
             removeConnectingView()
             completion(true)
@@ -579,7 +597,17 @@ extension JitsiCallManager {
                 guard signal?.senderDeviceID != CallClient.shared.currentDeviceID else {
                     return
                 }
-                
+
+                // A late signal of an earlier call (repeated call / cancel) must not change
+                // this call's room or end it.
+                if JitsiCallManager.isSignalForAnotherCall(signalCallID: signal?.callUID,
+                                                           currentCallID: self?.activeCall?.uID,
+                                                           isGroupCall: self?.activeCall?.isGroupCall == true) {
+                    NSLog("[HippoCall] ignored %@ of another call (current=%@ signal=%@)",
+                          signalTypeRaw, self?.activeCall?.uID ?? "", signal?.callUID ?? "")
+                    return
+                }
+
                 if signalType == .START_CONFERENCE || signalType == .START_CONFERENCE_IOS || signalType == .JOIN_GROUP_CALL{
                     if let callType = signal?.callType, let jitsiUrl = jsonDict["jitsi_url"] as? String{
                         self?.callTypeForIncomingCall = callType
@@ -999,7 +1027,7 @@ extension JitsiCallManager {
         MeetingTimerManager.shared.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         videoSdkView?.removeMiniPlayer()
-        videoSdkView?.meeting?.leave()
+        videoSdkView?.leaveAndReleaseMedia()
         videoSdkView?.dismiss(animated: true, completion: nil)
         videoSdkView = nil
         
@@ -1183,6 +1211,15 @@ extension JitsiCallManager {
         if let callID = activeCall?.uID, videoSdkView == nil {
             reportEndCallToCallKit(callID, .remoteEnded)
         }
+        if activeCall != nil || outgoingCallRequestedAt != nil {
+            lastCallEndedAt = Date()
+        }
+        // A cleared 1:1 call is over: a late push or signal for it must not ring again
+        // or replace a newer call from the same caller.
+        if let call = activeCall, call.isGroupCall != true {
+            markOne2oneCallFinished(call.uID)
+        }
+        outgoingCallRequestedAt = nil
         isCallJoinedFromLink = false
         isInviteEnabled = false
         activeCall = nil
@@ -1522,6 +1559,108 @@ extension JitsiCallManager {
         removeConnectingView()
         removeDialAndReceivedView()
         resetAllResourceForNewCall()
+    }
+
+    /// True when a signal names a different 1:1 call than the current one. Group call
+    /// signals and signals without a call ID are not filtered.
+    static func isSignalForAnotherCall(signalCallID: String?, currentCallID: String?, isGroupCall: Bool) -> Bool {
+        guard !isGroupCall,
+              let current = currentCallID, !current.isEmpty,
+              let incoming = signalCallID, !incoming.isEmpty else {
+            return false
+        }
+        return incoming.caseInsensitiveCompare(current) != .orderedSame
+    }
+
+    /// Whether Accept may join. The accepted call must be the current call and must not
+    /// have ended already. Without an accepted call ID the current call is used.
+    static func canAnswerIncomingCall(answeredCallID: String?, currentCallID: String?, isGroupCall: Bool, isFinished: Bool) -> Bool {
+        guard let current = currentCallID, !current.isEmpty else { return false }
+        if isGroupCall { return true }
+        if isFinished { return false }
+        guard let answered = answeredCallID, !answered.isEmpty else { return true }
+        return answered.caseInsensitiveCompare(current) == .orderedSame
+    }
+
+    /// Accept was tapped for a call that is over or is not the current one: stop its
+    /// ringing instead of joining a room nobody else is in.
+    func refuseStaleAnswer(callID: String?) {
+        NSLog("[HippoCall] STOP: accepted call is over or not current (accepted=%@ current=%@)",
+              callID ?? "", activeCall?.uID ?? "")
+        if let callID = callID, !callID.isEmpty {
+            markOne2oneCallFinished(callID)
+            reportEndCallToCallKit(callID, .remoteEnded)
+        }
+        guard let current = activeCall?.uID,
+              callID == nil || current.caseInsensitiveCompare(callID ?? "") == .orderedSame,
+              !isCallJoined, videoSdkView == nil else { return }
+        removeConnectingView()
+        removeDialAndReceivedView()
+        resetAllResourceForNewCall()
+    }
+
+    /// True when a new call from the same caller should replace the current call: the
+    /// current call is incoming, 1:1, never answered and not in a meeting. The caller
+    /// has moved on, so its earlier call is over even if its cancel never arrived.
+    static func shouldReplaceUnansweredCall(currentIsIncoming: Bool,
+                                            currentIsGroupCall: Bool,
+                                            currentWasAnswered: Bool,
+                                            currentIsInMeeting: Bool,
+                                            currentCallerID: String,
+                                            newCallerID: String) -> Bool {
+        guard currentIsIncoming, !currentIsGroupCall, !currentWasAnswered, !currentIsInMeeting else {
+            return false
+        }
+        return !currentCallerID.isEmpty && currentCallerID == newCallerID
+    }
+
+    /// Ends a stale unanswered incoming call when the same caller calls again, so the
+    /// new call rings instead of being answered with "busy".
+    private func replaceUnansweredCallIfSameCaller(with newCall: Call) {
+        guard let current = activeCall, current.uID.caseInsensitiveCompare(newCall.uID) != .orderedSame else { return }
+        let replace = JitsiCallManager.shouldReplaceUnansweredCall(
+            currentIsIncoming: outgoingCallRequestedAt == nil,
+            currentIsGroupCall: current.isGroupCall == true,
+            // Answering marks the call finished (sendAnswered).
+            currentWasAnswered: isOne2oneCallFinished(current.uID),
+            currentIsInMeeting: isCallJoined || videoSdkView != nil || isCallJoinedFromLink,
+            currentCallerID: (current.peer as? CallPeer)?.peerId ?? "",
+            newCallerID: (newCall.peer as? CallPeer)?.peerId ?? "")
+        guard replace else { return }
+        NSLog("[HippoCall] same caller called again -> end unanswered call muid=%@, ring new muid=%@", current.uID, newCall.uID)
+        markOne2oneCallFinished(current.uID)
+        reportEndCallToCallKit(current.uID, .remoteEnded)
+        removeConnectingView()
+        removeDialAndReceivedView()
+        resetAllResourceForNewCall()
+    }
+
+    static func canStartOutgoingCall(hasActiveCall: Bool, isMeetingOpen: Bool, lastCallEndedAt: Date?, pendingRequestAt: Date?, now: Date) -> Bool {
+        if hasActiveCall || isMeetingOpen {
+            return false
+        }
+        if let requested = pendingRequestAt, now.timeIntervalSince(requested) < pendingRequestTimeout {
+            return false
+        }
+        if let ended = lastCallEndedAt, now.timeIntervalSince(ended) < newCallCooldown {
+            return false
+        }
+        return true
+    }
+
+    /// Whether a new outgoing call may start now. Refused while another call is
+    /// ringing, connecting or open, and for a short time after one ends.
+    func canStartOutgoingCall(now: Date = Date()) -> Bool {
+        let hasActiveCall = activeCall != nil || CallStartAndReceivedView.shared != nil || isCallJoinedFromLink
+        return JitsiCallManager.canStartOutgoingCall(hasActiveCall: hasActiveCall,
+                                                     isMeetingOpen: videoSdkView != nil,
+                                                     lastCallEndedAt: lastCallEndedAt,
+                                                     pendingRequestAt: outgoingCallRequestedAt,
+                                                     now: now)
+    }
+
+    func markOutgoingCallRequested() {
+        outgoingCallRequestedAt = Date()
     }
 
     func videoSdkOutgoingCallFailed(callID: String) {
