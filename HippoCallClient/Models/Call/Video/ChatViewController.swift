@@ -59,11 +59,10 @@ class ChatViewController: MessagesViewController {
     
     // MARK: - Init
     
-    init(meeting: Meeting, topic: String) {
+    init(meeting: Meeting, topic: String, messages pubsubMessages: [PubSubMessage]) {
         self.meeting = meeting
         self.topic = topic
         
-        let pubsubMessages = meeting.pubsub.getMessagesForTopic(topic)
         messages = pubsubMessages.map({ Message(pubsubMessage: $0) })
         
         super.init(nibName: nil, bundle: nil)

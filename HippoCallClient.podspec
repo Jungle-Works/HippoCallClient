@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
     s.static_framework = false
     s.preserve_paths = 'README.md'
 #    s.vendored_frameworks =  ['Conference/ConferenceCall/ConferenceCall/JitsiMeetSDK.framework']
-    s.dependency 'VideoSDKRTC', '~> 2.5'
+    s.dependency 'VideoSDKRTC', '~> 3.2'
     s.dependency 'MessageKit'
    # s.dependency 'Kingfisher'
 

@@ -103,6 +103,10 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
     private var remoteVideoTrack: RTCVideoTrack?
     private var remoteVideoParticipantID: String?
 
+    /// Chat messages received on CHAT_TOPIC (history + live). VideoSDKRTC 3.x
+    /// removed `pubsub.getMessagesForTopic`, so the chat screen is seeded from here.
+    private var chatMessages: [PubSubMessage] = []
+
     // MARK: - Life Cycle
 
     override var prefersStatusBarHidden: Bool { true }
@@ -380,7 +384,11 @@ extension MeetingViewController: MeetingEventListener {
 //        meeting?.pubsub.subscribe(topic: CHAT_TOPIC, forListener: self)
         if #available(iOS 13.0, *) {
             Task {
-                await meeting?.pubsub.subscribe(topic: CHAT_TOPIC, forListener: self)
+                do {
+                    try await meeting?.pubsub.subscribe(topic: CHAT_TOPIC, forListener: self)
+                } catch {
+                    print("[MeetingViewController] chat pubsub subscribe failed: \(error)")
+                }
             }
         } else {
             // Fallback on earlier versions
@@ -591,7 +599,7 @@ extension MeetingViewController {
 
     func openChat() {
         guard let meeting = meeting else { return }
-        let chatViewController = ChatViewController(meeting: meeting, topic: CHAT_TOPIC)
+        let chatViewController = ChatViewController(meeting: meeting, topic: CHAT_TOPIC, messages: chatMessages)
         navigationController?.pushViewController(chatViewController, animated: true)
     }
 }
@@ -602,12 +610,19 @@ extension MeetingViewController: PubSubMessageListener {
 
     func onMessageReceived(_ message: PubSubMessage) {
         print("Message Received:= " + message.message)
+        chatMessages.append(message)
 
         if let chatViewController = navigationController?.topViewController as? ChatViewController {
             chatViewController.showNewMessage(message)
         }else{
             buttonControlsView.unreadMessageView.isHidden = !isChatEnabled
         }
+    }
+
+    /// History persisted before this client subscribed (VideoSDKRTC 3.x).
+    func onOldMessagesReceived(_ messages: [PubSubMessage], info: PubSubHistoryInfo) {
+        let known = Set(chatMessages.map { $0.id })
+        chatMessages = messages.filter { !known.contains($0.id) } + chatMessages
     }
 }
 
