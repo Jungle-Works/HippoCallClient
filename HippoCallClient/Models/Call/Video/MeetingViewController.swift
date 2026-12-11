@@ -103,6 +103,10 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
     /// listener alive after the screen is gone, so a late join is still left.
     private static var meetingsBeingLeft: [MeetingViewController] = []
     static let leaveConfirmTimeout: TimeInterval = 15
+    /// Pause before `leave()`. VideoSDKRTC (Mediasoup) aborts the app when it closes
+    /// our streams while another stream change on the same connection is still running,
+    /// e.g. the other person's stream being removed because they just hung up.
+    static let leaveDelay: TimeInterval = 1
     private var shouldUnmuteAfterJoin = false
     private(set) var isMinimized = false
     private(set) var miniPlayer: MeetingMiniPlayer?
@@ -368,15 +372,13 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
         }
         guard let meeting = meeting else { return }
         meeting.localParticipant.removeEventListener(self)
-        // Media calls are only valid in a joined room; a room still connecting is left
-        // again from onMeetingJoined.
-        if hasJoinedMeeting {
-            if !meetingData.isAudioCall {
-                meeting.disableWebcam()
-            }
-            meeting.muteMic()
+        // Only `leave()`: it closes camera and mic itself. Calling disableWebcam/muteMic
+        // first starts more stream changes that race with it and crash Mediasoup.
+        // `meetingsBeingLeft` keeps this controller alive until it runs.
+        NSLog("[HippoCall] leaving meeting in %.1fs meeting=%@", MeetingViewController.leaveDelay, meetingData.meetingId)
+        DispatchQueue.main.asyncAfter(deadline: .now() + MeetingViewController.leaveDelay) {
+            meeting.leave()
         }
-        meeting.leave()
     }
 
     private func initializeMeeting() {
