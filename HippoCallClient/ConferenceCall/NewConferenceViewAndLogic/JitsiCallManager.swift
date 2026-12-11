@@ -580,7 +580,7 @@ extension JitsiCallManager {
     func addSignalReceiver() {
         if activeCall != nil {
 //            activeCall.signalingClient.signalReceivedFromPeer = nil // free the pervious
-            activeCall?.signalingClient.signalReceivedFromPeer  = { [weak self] (jsonDict) in
+            let handleSignal: ([String: Any]) -> Void = { [weak self] (jsonDict) in
                 guard let signalTypeRaw = jsonDict["video_call_type"] as? String,let  signalType = JitsiCallSignal.JitsiSignalType(rawValue:signalTypeRaw) else {
                     return
                 }
@@ -770,6 +770,14 @@ extension JitsiCallManager {
                         self?.removeConnectingView()
                     }
                     break
+                }
+            }
+            // Signal handling opens and closes call screens, so it runs on main.
+            activeCall?.signalingClient.signalReceivedFromPeer = { jsonDict in
+                if Thread.isMainThread {
+                    handleSignal(jsonDict)
+                } else {
+                    DispatchQueue.main.async { handleSignal(jsonDict) }
                 }
             }
         }
@@ -1006,6 +1014,12 @@ extension JitsiCallManager {
     }
     
     func otherUserCallHungup() {
+        // Signals can arrive on a socket queue; closing screens must run on main.
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.otherUserCallHungup() }
+            return
+        }
+        NSLog("[HippoCall] other user hung up -> close meeting screen=%@", "\(videoSdkView != nil)")
         if JitsiConfrenceCallView.shared != nil{
             JitsiConfrenceCallView.shared.leaveConfrence { [weak self](mark) in
                 DispatchQueue.main.async {
@@ -1026,10 +1040,9 @@ extension JitsiCallManager {
         
         MeetingTimerManager.shared.stop()
         UIApplication.shared.isIdleTimerDisabled = false
-        videoSdkView?.removeMiniPlayer()
-        videoSdkView?.leaveAndReleaseMedia()
-        videoSdkView?.dismiss(animated: true, completion: nil)
+        let meetingView = videoSdkView
         videoSdkView = nil
+        meetingView?.closeAfterRemoteHangup()
         
         self.removeStartConTimer(for: false, createCall: false)
     }

@@ -95,6 +95,10 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
     /// Set once the meeting is being left. A join that completes after this is left
     /// again at once, so the camera cannot stay on with no screen to turn it off.
     private var isLeaving = false
+    /// Set once `leave()` has been sent, so a second hang-up path does not leave again.
+    private var hasRequestedLeave = false
+    /// Set once the call screen has been asked to close, so it is closed only once.
+    private var hasClosedScreen = false
     /// Meetings that were left but have not confirmed it yet. Holding them keeps their
     /// listener alive after the screen is gone, so a late join is still left.
     private static var meetingsBeingLeft: [MeetingViewController] = []
@@ -313,24 +317,66 @@ class MeetingViewController: UIViewController, UICollectionViewDataSource {
         cancelNoShowTimer()
         leaveAndReleaseMedia()
         finishMeeting()
-        dismiss(animated: true, completion: nil)
+        closeCallScreen()
+    }
+
+    /// The other person hung up: leave the room and go back to the screen the call
+    /// was opened from (the chat).
+    func closeAfterRemoteHangup() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.closeAfterRemoteHangup() }
+            return
+        }
+        removeMiniPlayer()
+        leaveAndReleaseMedia()
+        closeCallScreen()
+    }
+
+    /// Closes the call screen and nothing under it. `dismiss` on this controller would
+    /// be passed up to the chat screen once the call screen is already gone, so each
+    /// later hang-up callback would close one more screen.
+    private func closeCallScreen() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.closeCallScreen() }
+            return
+        }
+        guard !hasClosedScreen else { return }
+        hasClosedScreen = true
+        removeMiniPlayer()
+        let callScreen: UIViewController = navigationController ?? self
+        guard let presenter = callScreen.presentingViewController, !callScreen.isBeingDismissed else { return }
+        presenter.dismiss(animated: true, completion: nil)
     }
 
     /// Turns the camera and mic off and leaves the room. The meeting listener is kept,
     /// so a join that was still connecting is left as soon as it completes.
+    /// Safe to call more than once: the room is left only once.
     func leaveAndReleaseMedia() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.leaveAndReleaseMedia() }
+            return
+        }
         isLeaving = true
+        cancelNoShowTimer()
+        guard !hasRequestedLeave else { return }
+        hasRequestedLeave = true
         if !MeetingViewController.meetingsBeingLeft.contains(where: { $0 === self }) {
             MeetingViewController.meetingsBeingLeft.append(self)
             DispatchQueue.main.asyncAfter(deadline: .now() + MeetingViewController.leaveConfirmTimeout) { [weak self] in
                 self?.stopHoldingAfterLeave()
             }
         }
-        cancelNoShowTimer()
-        meeting?.localParticipant.removeEventListener(self)
-        meeting?.disableWebcam()
-        meeting?.muteMic()
-        meeting?.leave()
+        guard let meeting = meeting else { return }
+        meeting.localParticipant.removeEventListener(self)
+        // Media calls are only valid in a joined room; a room still connecting is left
+        // again from onMeetingJoined.
+        if hasJoinedMeeting {
+            if !meetingData.isAudioCall {
+                meeting.disableWebcam()
+            }
+            meeting.muteMic()
+        }
+        meeting.leave()
     }
 
     private func initializeMeeting() {
@@ -397,6 +443,7 @@ extension MeetingViewController: MeetingEventListener {
         hasJoinedMeeting = true
         if isLeaving {
             NSLog("[HippoCall] meeting joined after it was closed -> leave again meeting=%@", meetingData.meetingId)
+            hasRequestedLeave = false
             leaveAndReleaseMedia()
             return
         }
@@ -446,8 +493,7 @@ extension MeetingViewController: MeetingEventListener {
 
         NSLog("[HippoCall] meeting left meeting=%@", meetingData.meetingId)
         finishMeeting()
-        // dismiss controller
-        dismiss(animated: true, completion: nil)
+        closeCallScreen()
     }
 
     func onMeetingStateChanged(meetingState: MeetingState) {
@@ -479,6 +525,8 @@ extension MeetingViewController: MeetingEventListener {
         
         // remove listener
         participant.removeEventListener(self)
+        // The screen is closing: no grid updates on a view that is going away.
+        guard !isLeaving else { return }
         if remoteVideoParticipantID == participant.id {
             remoteVideoTrack = nil
             remoteVideoParticipantID = nil
@@ -1023,6 +1071,10 @@ private extension MeetingViewController {
     }
 
     func removeParticipantFromGridView(at index: Int) {
+        guard isViewLoaded, collectionView != nil, collectionView.window != nil else {
+            collectionView?.reloadData()
+            return
+        }
         collectionView.performBatchUpdates {
             self.collectionView.deleteItems(at: [IndexPath(item: index, section: 0)])
         } completion: { completed in
